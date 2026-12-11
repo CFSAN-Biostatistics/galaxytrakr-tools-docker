@@ -1,0 +1,22 @@
+name: ncbi_blast_proxy
+owner: galaxytrakr
+description: Search NCBI BLAST databases through a shared, rate-limited, batching queue.
+long_description: |-
+  Galaxy tool and client for the GalaxyTrakr NCBI BLAST proxy. Queries are
+  queued, pooled with other users' short queries into single NCBI searches,
+  time-shifted to NCBI's off-peak window when the daily allowance is busy, and
+  answered from a shared cache when possible. The proxy service itself
+  (proxy/, Dockerfile, docker-compose.yml) is deployed separately.
+homepage_url: https://github.com/CFSAN-Biostatistics/galaxytrakr-tools-docker
+type: unrestricted
+categories:
+  - "Tools"
+exclude:
+ - proxy/
+ - docker-compose.yml
+ - README.md
+ - .gitignore
+ - .dockerignore
+ - tool_test_output.html
+ - tool_test_output.json
+ - blast_proxy_token

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "galaxytrakr-blast-proxy"
+version = "0.1.0"
+description = "Queueing, batching proxy in front of the NCBI BLAST Common URL API"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "pydantic>=2",
+    "tzdata",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+blast-proxy = "blast_proxy.__main__:main"
+
+[tool.setuptools]
+packages = ["blast_proxy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

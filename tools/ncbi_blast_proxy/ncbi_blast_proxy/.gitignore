@@ -1,0 +1,3 @@
+# Local secret for docker-compose.yml
+blast_proxy_token
+*.sqlite3*

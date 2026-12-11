@@ -1,0 +1,79 @@
+# Sample Galaxy job configuration for the ncbi_blast_proxy tool (Galaxy >= 23.0).
+#
+# The tool computes nothing: it waits on the proxy's queue, possibly until
+# NCBI's off-peak window (weekday nights, weekends). Two choices:
+#
+#  A. Block. The job waits until the search is done (up to a week). Cheap on a
+#     local runner (one sleeping process per job), expensive on a batch
+#     cluster or cloud runner (one billed slot per waiting job). Leave
+#     BLAST_PROXY_MAX_WAIT unset and drop the resubmit block below.
+#
+#  B. Park and re-attach (shown). The job waits BLAST_PROXY_MAX_WAIT seconds,
+#     exits 75, and Galaxy re-queues it after `delay` seconds without holding
+#     any slot. The rerun re-attaches to the same proxy job (the proxy job is
+#     keyed by a hash of user, parameters and sequences), so nothing is
+#     resubmitted to NCBI. Exit 75 is declared `fatal_oom` in the tool's
+#     <stdio>, because memory_limit_reached is the only resubmit condition
+#     Galaxy can tell apart from a genuine tool error. Side effect: while
+#     parked, the job's info line says it was resubmitted because it "exceeded
+#     the amount of allocated memory". The tool help tells users to expect a
+#     long wait.
+#
+#     Walltime-based resubmission is not an alternative on the local runner:
+#     it enforces only the global walltime and fails the job outright.
+
+runners:
+  local:
+    load: galaxy.jobs.runners.local:LocalJobRunner
+    workers: 4
+  # Jobs that only wait on a remote service. Each running job holds one worker
+  # thread; parked jobs hold none.
+  remote_wait:
+    load: galaxy.jobs.runners.local:LocalJobRunner
+    workers: 32
+
+execution:
+  default: local
+  environments:
+    local:
+      runner: local
+
+    blast_proxy:
+      runner: remote_wait
+      # The client is stdlib Python run from the tool directory: no container
+      # is needed, so none is pulled for a job that only sleeps.
+      env:
+        - name: BLAST_PROXY_URL
+          value: http://blast-proxy.internal:8080
+        - name: BLAST_PROXY_TOKEN_FILE
+          value: /srv/galaxy/secrets/blast_proxy_token
+        - name: BLAST_PROXY_MAX_WAIT
+          value: "900"
+      resubmit:
+        # 336 x 30 min = 7 days. No `environment`: resubmit to this one.
+        - condition: memory_limit_reached and attempt <= 336
+          delay: 1800
+
+    # If jobs must run in containers: destination `env` does NOT reach a Docker
+    # container. Pass settings as docker_env_* parameters (they appear on the
+    # docker command line, so prefer the token file over the token itself).
+    blast_proxy_docker:
+      runner: remote_wait
+      docker_enabled: true
+      docker_volumes: $defaults,/srv/galaxy/secrets/blast_proxy_token:/run/secrets/blast_proxy_token:ro
+      docker_env_BLAST_PROXY_URL: http://blast-proxy.internal:8080
+      docker_env_BLAST_PROXY_TOKEN_FILE: /run/secrets/blast_proxy_token
+      docker_env_BLAST_PROXY_MAX_WAIT: "900"
+      resubmit:
+        - condition: memory_limit_reached and attempt <= 336
+          delay: 1800
+
+tools:
+  - id: ncbi_blast_proxy
+    environment: blast_proxy
+
+limits:
+  # Cap waiting jobs per user so one large collection cannot hold every worker.
+  - type: environment_user_concurrent_jobs
+    id: blast_proxy
+    value: 8

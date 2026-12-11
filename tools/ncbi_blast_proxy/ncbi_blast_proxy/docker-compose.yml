@@ -1,0 +1,44 @@
+# Deployment of the BLAST proxy service.
+#
+#   openssl rand -hex 32 > blast_proxy_token
+#   BLAST_PROXY_NCBI_EMAIL=ops@example.org docker compose up -d
+#
+# Run exactly ONE replica. The NCBI pacing (one request per 10 s, 60 s per RID,
+# daily caps) lives in this process; a second copy doubles what NCBI sees.
+# Everything else is set with BLAST_PROXY_* variables (blast_proxy/config.py).
+services:
+  blast-proxy:
+    image: quay.io/galaxytrakr/ncbi_blast_proxy:latest
+    build: .
+    command: ["blast-proxy", "serve", "--port", "8080"]
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      BLAST_PROXY_NCBI_EMAIL: ${BLAST_PROXY_NCBI_EMAIL:?set the contact address NCBI should use}
+      BLAST_PROXY_NCBI_TOOL: galaxytrakr_blast_proxy
+      BLAST_PROXY_API_TOKEN_FILE: /run/secrets/blast_proxy_token
+      # BLAST_PROXY_DAILY_SEARCH_CAP: "90"   # NCBI cap is ~100 per 24 h per site
+      # BLAST_PROXY_PEAK_SEARCH_CAP: "40"    # of those, how many in weekday 5 am-9 pm ET
+      # BLAST_PROXY_MAX_BATCH_BASES: "1000"  # NCBI's suggested size for pooled short queries
+      # Cloud BLAST backend instead of the public server (no NCBI rate floors):
+      # BLAST_PROXY_NCBI_BASE_URL: https://cloud-blast.example.org/cgi-bin/blast.cgi
+      # BLAST_PROXY_NCBI_USERNAME: ...
+      # BLAST_PROXY_NCBI_PASSWORD_FILE: /run/secrets/cloud_blast_password
+    secrets:
+      - blast_proxy_token
+    volumes:
+      - blast-proxy-data:/data
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+secrets:
+  blast_proxy_token:
+    file: ./blast_proxy_token
+
+volumes:
+  blast-proxy-data:
