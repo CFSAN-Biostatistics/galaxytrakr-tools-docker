@@ -1,0 +1,6 @@
+# Pinned runtime dependencies for the container image (see ../Dockerfile).
+fastapi==0.167.0
+uvicorn==0.56.0
+httpx==0.29.0
+pydantic==2.14.4
+tzdata==2026.6

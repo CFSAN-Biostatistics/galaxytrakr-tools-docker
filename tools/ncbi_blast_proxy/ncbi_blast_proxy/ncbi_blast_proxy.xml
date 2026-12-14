@@ -1,0 +1,345 @@
+<tool id="ncbi_blast_proxy" name="NCBI BLAST (queued)" version="@TOOL_VERSION@+galaxy@VERSION_SUFFIX@" profile="23.0">
+    <description>search NCBI's public databases through the GalaxyTrakr BLAST queue</description>
+    <macros>
+        <import>macros.xml</import>
+    </macros>
+    <requirements>
+        <container type="docker">quay.io/galaxytrakr/ncbi_blast_proxy:latest</container>
+    </requirements>
+    <!--
+        The job does no computation: it waits on a shared queue that may hold work
+        until NCBI's off-peak window. Exit code 75 means "still queued". It is
+        mapped to fatal_oom only because that is the failure class Galaxy's
+        resubmit rules can tell apart from a real error: see job_conf_sample.yml.
+        The client only exits 75 when the administrator sets BLAST_PROXY_MAX_WAIT.
+    -->
+    <stdio>
+        <exit_code range="1:74" level="fatal" />
+        <exit_code range="75" level="fatal_oom" description="Still waiting in the BLAST queue; Galaxy will re-queue this job" />
+        <exit_code range="76:" level="fatal" />
+    </stdio>
+    <command><![CDATA[
+python3 '$__tool_directory__/blast_proxy_client.py'
+#if $query.source == 'fasta':
+    --fasta '$query.input'
+#elif $query.source == 'fastq':
+    --fastq '$query.input'
+#elif $query.source == 'paired':
+    --fastq-pair '$query.input.forward' '$query.input.reverse'
+#else:
+    --sequence-file '$pasted'
+#end if
+#if $query.source in ('fastq', 'paired'):
+    --max-reads $query.max_reads
+    --sampling '$query.sampling'
+    --seed $query.seed
+    --min-length $query.min_length
+#end if
+--program '$search.program'
+--database '$search.database'
+--word-size $search.word_size
+--filter '$search.filter'
+#if $search.program in ('blastn', 'megablast'):
+    #set $rp = str($search.reward_penalty).split(',')
+    --reward ${rp[0]}
+    --penalty ${rp[1]}
+    --gapcosts '$search.gapcosts'
+#else:
+    --matrix '$search.matrix'
+    #if $search.program == 'blastx':
+        --gapcosts '$search.gapcosts'
+        --comp-based-stats $search.comp_based_stats
+    #end if
+#end if
+--expect $expect
+--hitlist-size $hitlist_size
+#if str($entrez_query).strip():
+    --entrez-query '$entrez_query'
+#end if
+--user '$__user_id__'
+--output-format '$output_format'
+--output '$output'
+    ]]></command>
+    <configfiles>
+        <configfile name="pasted"><![CDATA[#if $query.source == 'text'
+$query.sequence
+#end if
+]]></configfile>
+    </configfiles>
+    <inputs>
+        <conditional name="query">
+            <param name="source" type="select" label="Query">
+                <option value="fasta">FASTA dataset</option>
+                <option value="fastq">FASTQ reads, single-end</option>
+                <option value="paired">FASTQ reads, paired-end (paired collection)</option>
+                <option value="text">Paste a nucleotide sequence</option>
+            </param>
+            <when value="fasta">
+                <param name="input" type="data" format="fasta" label="Query sequences"
+                       help="Each record is one query. Queries of a few hundred bases or less are pooled with other users' queries into one NCBI search." />
+            </when>
+            <when value="fastq">
+                <param name="input" type="data" format="fastqsanger,fastqsanger.gz,fastqsanger.bz2" label="Reads" />
+                <expand macro="read_sampling" />
+            </when>
+            <when value="paired">
+                <param name="input" type="data_collection" collection_type="paired"
+                       format="fastqsanger,fastqsanger.gz,fastqsanger.bz2" label="Paired reads" />
+                <expand macro="read_sampling" />
+            </when>
+            <when value="text">
+                <param name="sequence" type="text" area="true" label="Nucleotide sequence"
+                       help="A bare sequence, or one or more FASTA records. Whitespace is ignored.">
+                    <validator type="empty_field" />
+                    <sanitizer invalid_char="">
+                        <valid initial="string.ascii_letters,string.digits">
+                            <add value="&gt;" />
+                            <add value="_" />
+                            <add value="-" />
+                            <add value="." />
+                            <add value="|" />
+                            <add value=":" />
+                            <add value="/" />
+                            <add value=" " />
+                            <add value="&#9;" />
+                            <add value="&#10;" />
+                            <add value="&#13;" />
+                        </valid>
+                        <mapping initial="none" />
+                    </sanitizer>
+                </param>
+            </when>
+        </conditional>
+
+        <conditional name="search">
+            <param name="program" type="select" label="Program">
+                <option value="megablast" selected="true">megablast: highly similar sequences</option>
+                <option value="blastn">blastn: somewhat similar sequences</option>
+                <option value="blastx">blastx: translated query vs protein database</option>
+                <option value="tblastx">tblastx: translated query vs translated database</option>
+            </param>
+            <when value="megablast">
+                <expand macro="nucleotide_db" />
+                <param name="word_size" type="select" label="Word size">
+                    <option value="16">16</option>
+                    <option value="20">20</option>
+                    <option value="24">24</option>
+                    <option value="28" selected="true">28</option>
+                    <option value="32">32</option>
+                    <option value="48">48</option>
+                    <option value="64">64</option>
+                </param>
+                <expand macro="nucl_scoring" s12="true" />
+                <expand macro="filter" />
+            </when>
+            <when value="blastn">
+                <expand macro="nucleotide_db" />
+                <param name="word_size" type="select" label="Word size">
+                    <option value="7">7</option>
+                    <option value="11" selected="true">11</option>
+                    <option value="15">15</option>
+                </param>
+                <expand macro="nucl_scoring" s23="true" />
+                <expand macro="filter" />
+            </when>
+            <when value="blastx">
+                <expand macro="protein_db" />
+                <param name="word_size" type="select" label="Word size">
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                    <option value="5" selected="true">5</option>
+                    <option value="6">6</option>
+                </param>
+                <expand macro="matrix" />
+                <param name="gapcosts" type="select" label="Gap costs (existence, extension)">
+                    <option value="11 1" selected="true">11, 1</option>
+                    <option value="11 2">11, 2</option>
+                    <option value="10 2">10, 2</option>
+                    <option value="9 2">9, 2</option>
+                    <option value="8 2">8, 2</option>
+                    <option value="7 2">7, 2</option>
+                    <option value="6 2">6, 2</option>
+                    <option value="13 1">13, 1</option>
+                    <option value="12 1">12, 1</option>
+                    <option value="10 1">10, 1</option>
+                    <option value="9 1">9, 1</option>
+                </param>
+                <param name="comp_based_stats" type="select" label="Compositional adjustment">
+                    <option value="0">No adjustment</option>
+                    <option value="1">Composition-based statistics</option>
+                    <option value="2" selected="true">Conditional compositional score matrix adjustment</option>
+                    <option value="3">Universal compositional score matrix adjustment</option>
+                </param>
+                <expand macro="filter" yes="false" no="true" />
+            </when>
+            <when value="tblastx">
+                <expand macro="nucleotide_db" />
+                <param name="word_size" type="select" label="Word size">
+                    <option value="2">2</option>
+                    <option value="3" selected="true">3</option>
+                </param>
+                <expand macro="matrix" />
+                <expand macro="filter" />
+            </when>
+        </conditional>
+
+        <param name="expect" type="float" value="0.05" min="0" max="1000" label="Expect threshold (E-value)" />
+        <param name="hitlist_size" type="integer" value="50" min="1" max="500" label="Maximum target sequences per query" />
+        <param name="entrez_query" type="text" value="" label="Limit by Entrez query"
+               help="Optional, e.g. txid590[ORGN] for Salmonella, or all[filter] NOT txid562[ORGN]. Not part of NCBI's documented API; it works today but may change.">
+            <sanitizer invalid_char="">
+                <valid initial="string.ascii_letters,string.digits">
+                    <add value=" " />
+                    <add value="_" />
+                    <add value="." />
+                    <add value="," />
+                    <add value=":" />
+                    <add value="(" />
+                    <add value=")" />
+                    <add value="[" />
+                    <add value="]" />
+                    <add value="&quot;" />
+                    <add value="*" />
+                    <add value="-" />
+                </valid>
+                <mapping initial="none" />
+            </sanitizer>
+        </param>
+        <param name="output_format" type="select" label="Output format">
+            <option value="tabular" selected="true">Tabular, 12 standard BLAST columns</option>
+            <option value="tabular_ext">Tabular, 12 standard columns + qlen, slen, staxid, ssciname, stitle</option>
+            <option value="json">BLAST JSON (one report per query)</option>
+        </param>
+    </inputs>
+    <outputs>
+        <data name="output" format="tabular" label="${tool.name} (${search.program} vs ${search.database}) on ${on_string}">
+            <change_format>
+                <when input="output_format" value="json" format="json" />
+            </change_format>
+        </data>
+    </outputs>
+    <tests>
+        <!-- These tests submit real searches: they need a configured proxy (BLAST_PROXY_URL). -->
+        <test expect_num_outputs="1">
+            <conditional name="query">
+                <param name="source" value="fasta" />
+                <param name="input" value="phix_fragments.fasta" ftype="fasta" />
+            </conditional>
+            <conditional name="search">
+                <param name="program" value="megablast" />
+                <param name="database" value="core_nt" />
+            </conditional>
+            <param name="hitlist_size" value="5" />
+            <output name="output" ftype="tabular">
+                <assert_contents>
+                    <has_n_columns n="12" />
+                    <has_text text="phix_100_250" />
+                    <has_text text="phix_2000_2200" />
+                </assert_contents>
+            </output>
+        </test>
+        <test expect_num_outputs="1">
+            <conditional name="query">
+                <param name="source" value="paired" />
+                <param name="input">
+                    <collection type="paired">
+                        <element name="forward" value="phix_R1.fastq" ftype="fastqsanger" />
+                        <element name="reverse" value="phix_R2.fastq" ftype="fastqsanger" />
+                    </collection>
+                </param>
+                <param name="max_reads" value="2" />
+                <param name="sampling" value="first" />
+            </conditional>
+            <conditional name="search">
+                <param name="program" value="megablast" />
+                <param name="database" value="core_nt" />
+            </conditional>
+            <param name="hitlist_size" value="5" />
+            <param name="output_format" value="tabular_ext" />
+            <output name="output" ftype="tabular">
+                <assert_contents>
+                    <has_n_columns n="17" />
+                    <has_text text="phix_read_1/1" />
+                    <has_text text="phix_read_1/2" />
+                </assert_contents>
+            </output>
+        </test>
+        <test expect_num_outputs="1">
+            <conditional name="query">
+                <param name="source" value="text" />
+                <param name="sequence" value="GAGTTTTATCGCTTCCATGACGCAGAAGTTAACACTTTCGGATATTTCTGATGAGTCGAAAAATTATCTTGATAAAGCAGGAATTACTACTGCTTGTTTACGAATTAAATCGAAGTGGACTGCTGGCGG" />
+            </conditional>
+            <conditional name="search">
+                <param name="program" value="megablast" />
+                <param name="database" value="core_nt" />
+            </conditional>
+            <param name="hitlist_size" value="5" />
+            <param name="output_format" value="json" />
+            <output name="output" ftype="json">
+                <assert_contents>
+                    <has_text text="BlastOutput2" />
+                    <has_text text="pasted_sequence" />
+                </assert_contents>
+            </output>
+        </test>
+    </tests>
+    <help><![CDATA[
+**What it does**
+
+Searches NCBI's public BLAST databases with your sequences, through a queue that
+GalaxyTrakr shares between all its users. Results look like a local BLAST run's,
+but they arrive later: minutes at quiet times, and possibly not until the
+evening or the weekend when the queue is busy. Your job shows as waiting (grey)
+or running (yellow) until then. Do not delete and rerun it: a rerun joins the
+same queue entry, it does not jump ahead.
+
+**Why the queue**
+
+NCBI allows any one site about 100 BLAST searches a day, at most one request
+every 10 seconds, and asks that larger batches run on weekends or between 9 pm
+and 5 am US Eastern. GalaxyTrakr's proxy keeps to these rules on behalf of all
+users. It stretches the allowance in three ways:
+
+* short queries (a few hundred bases or less) from different jobs and users
+  are pooled into one NCBI search of up to about 1,000 bases;
+* a sequence that anyone searched recently with the same settings is answered
+  from the proxy's cache, without contacting NCBI;
+* work that would exceed the daytime share waits for the off-peak window.
+
+**Inputs**
+
+* *FASTA dataset*: every record is a query.
+* *FASTQ reads* (single or paired, plain, gzip or bzip2): a sample of reads is
+  searched, not the whole file. A read is ~150 bases, so 20 reads use about
+  three of the site's ~100 daily searches. Paired reads are searched as
+  ``name/1`` and ``name/2``. Reads with more than 5% N are skipped.
+* *Pasted sequence*: a bare nucleotide sequence (named ``pasted_sequence``) or
+  FASTA records.
+
+Queries must be nucleotide sequences. Long queries (genes, contigs) are
+searched one per NCBI search; whole assemblies are refused. For bulk work, use
+BLAST+ with a local database.
+
+**Outputs**
+
+*Tabular* has the 12 standard BLAST+ ``-outfmt 6`` columns: qseqid, sseqid,
+pident, length, mismatch, gapopen, qstart, qend, sstart, send, evalue,
+bitscore. ``sseqid`` is the subject accession. The extended form adds qlen,
+slen, staxid, ssciname and stitle. *JSON* is NCBI's BLAST JSON, one report per
+query.
+
+The job information page lists the NCBI request ID (RID), the database NCBI
+actually searched, and the retrieval time. NCBI's databases change daily: the
+same query can return different hits weeks apart. NCBI may search ``core_nt``
+when ``nt`` is requested.
+
+**Limiting by organism**
+
+The Entrez query field restricts the database, e.g. ``txid590[ORGN]``
+(Salmonella) or ``all[filter] NOT txid562[ORGN]`` (everything except E. coli).
+    ]]></help>
+    <citations>
+        <citation type="doi">10.1093/nar/gkn201</citation>
+        <citation type="doi">10.1186/1471-2105-10-421</citation>
+    </citations>
+</tool>

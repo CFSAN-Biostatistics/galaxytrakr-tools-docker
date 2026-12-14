@@ -1,0 +1,74 @@
+<macros>
+    <token name="@TOOL_VERSION@">0.1.0</token>
+    <token name="@VERSION_SUFFIX@">0</token>
+
+    <!-- Names as Blast.cgi expects them in DATABASE=. Check additions against the live service. -->
+    <xml name="nucleotide_db">
+        <param name="database" type="select" label="NCBI database">
+            <option value="core_nt" selected="true">Core nucleotide (core_nt)</option>
+            <option value="nt">Nucleotide collection (nt): NCBI may silently search core_nt instead</option>
+            <option value="refseq_rna">RefSeq RNA (refseq_rna)</option>
+            <option value="refseq_select_rna">RefSeq Select RNA (refseq_select_rna)</option>
+            <option value="rRNA_typestrains/16S_ribosomal_RNA">16S rRNA, bacteria and archaea type strains</option>
+        </param>
+    </xml>
+    <xml name="protein_db">
+        <param name="database" type="select" label="NCBI database">
+            <option value="nr" selected="true">Non-redundant protein (nr)</option>
+            <option value="refseq_select_prot">RefSeq Select proteins (refseq_select_prot)</option>
+            <option value="refseq_protein">RefSeq proteins (refseq_protein)</option>
+            <option value="swissprot">UniProtKB/Swiss-Prot (swissprot)</option>
+            <option value="pdb">Protein Data Bank (pdb)</option>
+        </param>
+    </xml>
+    <xml name="filter" token_yes="true" token_no="false">
+        <param name="filter" type="select" label="Mask low-complexity regions">
+            <option value="yes" selected="@YES@">Yes</option>
+            <option value="no" selected="@NO@">No</option>
+        </param>
+    </xml>
+    <xml name="nucl_scoring" token_s12="false" token_s23="false">
+        <param name="reward_penalty" type="select" label="Match/mismatch scores">
+            <option value="1,-2" selected="@S12@">1, -2</option>
+            <option value="1,-3">1, -3</option>
+            <option value="1,-4">1, -4</option>
+            <option value="2,-3" selected="@S23@">2, -3</option>
+            <option value="4,-5">4, -5</option>
+            <option value="1,-1">1, -1</option>
+        </param>
+        <param name="gapcosts" type="select" label="Gap costs (existence, extension)">
+            <option value="5 2" selected="true">5, 2</option>
+            <option value="4 4">4, 4</option>
+            <option value="2 4">2, 4</option>
+            <option value="0 4">0, 4</option>
+            <option value="3 3">3, 3</option>
+            <option value="6 2">6, 2</option>
+            <option value="4 2">4, 2</option>
+            <option value="2 2">2, 2</option>
+        </param>
+    </xml>
+    <xml name="matrix">
+        <param name="matrix" type="select" label="Scoring matrix">
+            <option value="BLOSUM62" selected="true">BLOSUM62</option>
+            <option value="BLOSUM45">BLOSUM45</option>
+            <option value="BLOSUM50">BLOSUM50</option>
+            <option value="BLOSUM80">BLOSUM80</option>
+            <option value="BLOSUM90">BLOSUM90</option>
+            <option value="PAM30">PAM30</option>
+            <option value="PAM70">PAM70</option>
+            <option value="PAM250">PAM250</option>
+        </param>
+    </xml>
+
+    <xml name="read_sampling">
+        <param name="max_reads" type="integer" value="20" min="1" max="50"
+               label="Reads to search"
+               help="Reads (or read pairs) sampled from the file. Every read is a separate BLAST query against a shared daily allowance; see the help below." />
+        <param name="sampling" type="select" label="Sampling">
+            <option value="random" selected="true">Random, reproducible (seeded)</option>
+            <option value="first">First reads in the file</option>
+        </param>
+        <param name="seed" type="integer" value="1" label="Random seed" />
+        <param name="min_length" type="integer" value="50" min="1" label="Skip reads shorter than" />
+    </xml>
+</macros>
